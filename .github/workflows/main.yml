@@ -63,7 +63,7 @@ jobs:
       KERNELSU_BRANCH: ${{ github.event.inputs.kernelsu_branch }}
       ANYKERNELREPO: ${{ github.event.inputs.anykernelrepo }}
       ANYKERNELBRANCH: ${{ github.event.inputs.anykernelbranch }}
-      CLANGREPO: https://gitlab.com/nekoprjkt/aosp-clang.git
+      CLANGREPO: https://gitlab.com/kutemeikito/rastamod69-clang.git
       GCC64REPO: https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9.git
       GCC32REPO: https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9.git
 
@@ -93,7 +93,7 @@ jobs:
 
       - name: Setup Toolchains
         run: |
-          git clone --depth=1 -b 17 $CLANGREPO $CLANG_DIR
+          git clone --depth=1 -b clang-21.0 $CLANGREPO $CLANG_DIR
           git clone --depth=1 -b lineage-19.1 $GCC64REPO $GCC_64_DIR
           git clone --depth=1 -b lineage-19.1 $GCC32REPO $GCC_32_DIR
 
