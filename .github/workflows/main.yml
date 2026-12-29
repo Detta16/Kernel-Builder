@@ -18,6 +18,14 @@ on:
       kernelbranch:
         description: "Kernel Branch"
         required: true
+      clangrepo:
+        description: "Clang Source"
+        required: true
+        default: "https://gitlab.com/nekoprjkt/aosp-clang.git"
+      clangbranch:
+        description: "Clang Branch"
+        required: true
+        default: "17"
       defconfig:
         description: "Kernel defconfig"
         required: true
@@ -39,6 +47,9 @@ on:
         required: true
         default: "master"
 
+permissions:
+  contents: write
+
 env:
   KERNEL_DIR: ${{ github.workspace }}/kernel
   CLANG_DIR: ${{ github.workspace }}/clang
@@ -46,24 +57,37 @@ env:
   GCC_32_DIR: ${{ github.workspace }}/gcc32
 
 jobs:
+  prepare:
+    runs-on: ubuntu-22.04
+    outputs:
+      build_date: ${{ steps.date.outputs.build_date }}
+    steps:
+      - name: Set Unified Build Date
+        id: date
+        run: |
+          echo "build_date=$(TZ=Asia/Jakarta date '+%Y%m%d-%H%M')" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: prepare
     runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
       matrix:
         variant: [Vanilla, KSU]
-        
+
     env:
+      BUILD_DATE: ${{ needs.prepare.outputs.build_date }}
       DEFCONFIG: ${{ github.event.inputs.defconfig }}
       DEVICENAME: ${{ github.event.inputs.devicename }}
       KERNELNAME: ${{ github.event.inputs.kernelname }}
       KERNELREPO: ${{ github.event.inputs.kernelrepo }}
       KERNELBRANCH: ${{ github.event.inputs.kernelbranch }}
+      CLANGREPO: ${{ github.event.inputs.clangrepo }}
+      CLANGBRANCH: ${{ github.event.inputs.clangbranch }}
       KERNELSU_URL: ${{ github.event.inputs.kernelsu_url }}
       KERNELSU_BRANCH: ${{ github.event.inputs.kernelsu_branch }}
       ANYKERNELREPO: ${{ github.event.inputs.anykernelrepo }}
       ANYKERNELBRANCH: ${{ github.event.inputs.anykernelbranch }}
-      CLANGREPO: https://gitlab.com/nekoprjkt/aosp-clang.git
       GCC64REPO: https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9.git
       GCC32REPO: https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9.git
 
@@ -71,16 +95,14 @@ jobs:
       - name: Checkout Source
         uses: actions/checkout@v4
 
-      - name: Set Time & ZIP Name
+      - name: Set ZIP Name
         run: |
-          BUILD_DATE=$(TZ=Asia/Jakarta date '+%Y%m%d-%H%M')
-          echo "BUILD_DATE=${BUILD_DATE}" >> $GITHUB_ENV
-          echo "ZIP_NAME=${KERNELNAME}-${DEVICENAME}-${{ matrix.variant }}-${BUILD_DATE}.zip" >> $GITHUB_ENV
+          echo "ZIP_NAME=${KERNELNAME}-${DEVICENAME}-${{ matrix.variant }}-${BUILD_DATE}.zip" >> "$GITHUB_ENV"
 
       - name: Install Dependencies
         run: |
-            sudo apt update
-            sudo apt install -y \
+          sudo apt-get update
+          sudo apt-get install -y \
             bc bison build-essential flex git curl perl \
             python3 libssl-dev libelf-dev \
             libncurses-dev libxml2-utils \
@@ -89,48 +111,48 @@ jobs:
 
       - name: Clone Kernel Source
         run: |
-          git clone --depth=1 $KERNELREPO -b $KERNELBRANCH $KERNEL_DIR
+          git clone --depth=1 "$KERNELREPO" -b "$KERNELBRANCH" "$KERNEL_DIR"
 
       - name: Setup Toolchains
         run: |
-          git clone --depth=1 -b 17 $CLANGREPO $CLANG_DIR
-          git clone --depth=1 -b lineage-19.1 $GCC64REPO $GCC_64_DIR
-          git clone --depth=1 -b lineage-19.1 $GCC32REPO $GCC_32_DIR
+          git clone --depth=1 -b "$CLANGBRANCH" "$CLANGREPO" "$CLANG_DIR"
+          git clone --depth=1 -b lineage-19.1 "$GCC64REPO" "$GCC_64_DIR"
+          git clone --depth=1 -b lineage-19.1 "$GCC32REPO" "$GCC_32_DIR"
 
       - name: Setup KernelSU
         if: matrix.variant == 'KSU'
         run: |
-          cd $KERNEL_DIR
+          cd "$KERNEL_DIR"
           rm -rf drivers/kernelsu
-          curl -LSs "$KERNELSU_URL" | bash -s $KERNELSU_BRANCH
-          sed -i 's/CONFIG_KSU=n/CONFIG_KSU=y/g' arch/arm64/configs/$DEFCONFIG
-          sed -i 's/CONFIG_KSU_MANUAL_HOOK=n/CONFIG_KSU_MANUAL_HOOK=y/g' arch/arm64/configs/$DEFCONFIG
+          curl -LSs "$KERNELSU_URL" | bash -s "$KERNELSU_BRANCH"
+          sed -i 's/CONFIG_KSU=n/CONFIG_KSU=y/g' "arch/arm64/configs/$DEFCONFIG"
+          sed -i 's/CONFIG_KSU_MANUAL_HOOK=n/CONFIG_KSU_MANUAL_HOOK=y/g' "arch/arm64/configs/$DEFCONFIG"
 
       - name: Compile Kernel
         run: |
-          cd $KERNEL_DIR
+          cd "$KERNEL_DIR"
           export ARCH=arm64
           export KBUILD_BUILD_USER="Frenzy"
           export KBUILD_BUILD_HOST="SkylinePrjkt"
           export PATH="$CLANG_DIR/bin:$GCC_64_DIR/bin:$GCC_32_DIR/bin:$PATH"
           export LD_LIBRARY_PATH="$CLANG_DIR/lib:$LD_LIBRARY_PATH"
 
-          make O=out ARCH=$ARCH $DEFCONFIG
+          make O=out ARCH="$ARCH" "$DEFCONFIG"
           make -j$(nproc --all) O=out \
-              ARCH=$ARCH \
-              CC=clang \
-              LD=ld.lld \
-              AR=llvm-ar \
-              AS=llvm-as \
-              NM=llvm-nm \
-              OBJCOPY=llvm-objcopy \
-              OBJDUMP=llvm-objdump \
-              STRIP=llvm-strip \
-              CROSS_COMPILE=aarch64-linux-android- \
-              CROSS_COMPILE_COMPAT=arm-linux-androideabi- \
-              CLANG_TRIPLE=aarch64-linux-gnu- \
-              Image.gz-dtb \
-              dtbo.img
+            ARCH="$ARCH" \
+            CC=clang \
+            LD=ld.lld \
+            AR=llvm-ar \
+            AS=llvm-as \
+            NM=llvm-nm \
+            OBJCOPY=llvm-objcopy \
+            OBJDUMP=llvm-objdump \
+            STRIP=llvm-strip \
+            CROSS_COMPILE=aarch64-linux-android- \
+            CROSS_COMPILE_COMPAT=arm-linux-androideabi- \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            Image.gz-dtb \
+            dtbo.img
 
       - name: Clone AnyKernel3
         run: |
@@ -138,25 +160,38 @@ jobs:
 
       - name: Pack AnyKernel3 (.zip)
         run: |
-          if [ -f $KERNEL_DIR/out/arch/arm64/boot/Image.gz-dtb ]; then
-             cp $KERNEL_DIR/out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
+          if [ ! -f "$KERNEL_DIR/out/arch/arm64/boot/Image.gz-dtb" ]; then
+            echo "Error: Image.gz-dtb tidak ditemukan!"
+            exit 1
           fi
-          if [ -f $KERNEL_DIR/out/arch/arm64/boot/dtbo.img ]; then
-             cp $KERNEL_DIR/out/arch/arm64/boot/dtbo.img AnyKernel3/
+
+          cp "$KERNEL_DIR/out/arch/arm64/boot/Image.gz-dtb" AnyKernel3/
+          if [ -f "$KERNEL_DIR/out/arch/arm64/boot/dtbo.img" ]; then
+            cp "$KERNEL_DIR/out/arch/arm64/boot/dtbo.img" AnyKernel3/
           fi
-          
+
           cd AnyKernel3
-          zip -r9 ../${{ env.ZIP_NAME }} *
+          zip -r9 "../${ZIP_NAME}" * -x .git\* README.md \*placeholder
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.KERNELNAME }}-${{ env.DEVICENAME }}-${{ matrix.variant }}-${{ env.BUILD_DATE }}
-          path: AnyKernel3/*
+          path: ${{ env.ZIP_NAME }}
+
+  release:
+    needs: [prepare, build]
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download All Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release_files
+          merge-multiple: true
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ env.BUILD_DATE }}
-          name: ${{ env.KERNELNAME }}-${{ env.DEVICENAME }}-${{ env.BUILD_DATE }}
-          files: ${{ env.ZIP_NAME }}
+          tag_name: ${{ needs.prepare.outputs.build_date }}
+          name: ${{ github.event.inputs.kernelname }}-${{ github.event.inputs.devicename }}-${{ needs.prepare.outputs.build_date }}
+          files: release_files/*.zip
