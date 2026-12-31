@@ -68,7 +68,7 @@ jobs:
             sudo apt update
             sudo apt install -y \
             bc bison build-essential flex git curl perl \
-            python3 libssl-dev libelf-dev \
+            python2 libssl-dev libelf-dev \
             libncurses-dev libxml2-utils \
             wget lz4 cpio tar clang llvm zip \
             device-tree-compiler
@@ -104,7 +104,7 @@ jobs:
               OBJDUMP=llvm-objdump \
               STRIP=llvm-strip \
               CROSS_COMPILE=aarch64-linux-android- \
-              CROSS_COMPILE_COMPAT=arm-linux-androideabi- \
+              CROSS_COMPILE_ARM32=arm-linux-androideabi- \
               CLANG_TRIPLE=aarch64-linux-gnu- \
               Image.gz-dtb \
               dtbo.img
